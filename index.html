@@ -263,6 +263,39 @@
   .reveal { opacity: 0; transform: translateY(28px); transition: opacity 0.6s ease, transform 0.6s ease; }
   .reveal.visible { opacity: 1; transform: translateY(0); }
 
+  /* ---------- CUSTOM CURSOR ---------- */
+  @media (pointer: fine) {
+    body.custom-cursor, body.custom-cursor a, body.custom-cursor button { cursor: none; }
+  }
+  #cursor {
+    position: fixed; z-index: 9999; pointer-events: none; display: none;
+    width: 10px; height: 20px;
+    background: var(--green);
+    box-shadow: 0 0 12px rgba(0, 255, 157, 0.8);
+    transform: translate(-1px, -2px);
+  }
+  #cursor.idle { animation: blink 1s step-end infinite; }
+  #cursor.on-link {
+    width: 18px; height: 26px;
+    background: transparent;
+    border: 1.5px solid var(--green);
+    transform: translate(-5px, -5px);
+  }
+
+  /* ---------- SOUND TOGGLE ---------- */
+  #sndBtn {
+    position: fixed; bottom: 18px; right: 18px; z-index: 101;
+    font-family: var(--mono); font-size: 12.5px;
+    color: var(--muted); background: rgba(12, 12, 12, 0.9);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 14px; cursor: pointer;
+    backdrop-filter: blur(8px);
+    transition: color 0.2s, border-color 0.2s;
+  }
+  #sndBtn:hover { color: var(--text); border-color: rgba(0, 255, 157, 0.4); }
+  #sndBtn.on { color: var(--green); border-color: rgba(0, 255, 157, 0.5); }
+  @media (pointer: fine) { body.custom-cursor #sndBtn { cursor: none; } }
+
   @media (max-width: 760px) {
     .nav-links {
       position: fixed; top: 53px; right: 0; left: 0;
@@ -419,7 +452,64 @@
   <div class="container">© <span id="year"></span> Тимофей · <span class="g">exit code 0</span></div>
 </footer>
 
+<div id="cursor" aria-hidden="true"></div>
+<button id="sndBtn" aria-pressed="false" title="Звук печати терминала">[snd: off]</button>
+
 <script>
+  // Custom terminal cursor (только для мыши)
+  (() => {
+    if (!matchMedia('(pointer: fine)').matches) return;
+    document.body.classList.add('custom-cursor');
+    const cur = document.getElementById('cursor');
+    let idleTimer;
+    addEventListener('mousemove', e => {
+      cur.style.display = 'block';
+      cur.style.left = e.clientX + 'px';
+      cur.style.top = e.clientY + 'px';
+      cur.classList.remove('idle');
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => cur.classList.add('idle'), 400);
+      cur.classList.toggle('on-link', !!e.target.closest('a, button'));
+    });
+    document.documentElement.addEventListener('mouseleave', () => { cur.style.display = 'none'; });
+  })();
+
+  // Typing sound (Web Audio, без файлов)
+  let audioCtx = null;
+  let soundOn = localStorage.getItem('snd') === 'on';
+  const sndBtn = document.getElementById('sndBtn');
+  function updateSndBtn() {
+    sndBtn.textContent = soundOn ? '[snd: on]' : '[snd: off]';
+    sndBtn.classList.toggle('on', soundOn);
+    sndBtn.setAttribute('aria-pressed', String(soundOn));
+  }
+  function ensureCtx() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  function keyClick() {
+    if (!soundOn || !audioCtx || audioCtx.state !== 'running') return;
+    const t = audioCtx.currentTime;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = 'square';
+    o.frequency.value = 1300 + Math.random() * 900;
+    g.gain.setValueAtTime(0.035, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(t);
+    o.stop(t + 0.035);
+  }
+  sndBtn.addEventListener('click', () => {
+    soundOn = !soundOn;
+    localStorage.setItem('snd', soundOn ? 'on' : 'off');
+    if (soundOn) { ensureCtx(); setTimeout(keyClick, 50); }
+    updateSndBtn();
+  });
+  // Autoplay policy: контекст можно запустить только после жеста пользователя
+  document.addEventListener('pointerdown', () => { if (soundOn) ensureCtx(); }, { once: true });
+  updateSndBtn();
+
   // Matrix rain background
   (() => {
     const canvas = document.getElementById('matrix');
@@ -494,6 +584,7 @@
     let ci = 0;
     (function typeChar() {
       cmdEl.textContent = cmd.slice(0, ++ci);
+      keyClick();
       if (ci < cmd.length) setTimeout(typeChar, 45 + Math.random() * 50);
       else setTimeout(() => {
         cur.remove();
