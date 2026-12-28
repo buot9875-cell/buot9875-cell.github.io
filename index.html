@@ -38,11 +38,21 @@
   ::-webkit-scrollbar-thumb { background: #222; border-radius: 4px; }
   ::-webkit-scrollbar-thumb:hover { background: var(--green); }
 
+  #matrix {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    opacity: 0.16;
+  }
   .bg-glow {
-    position: fixed; top: -220px; left: 50%; transform: translateX(-50%);
+    position: fixed; top: -220px; left: 50%;
     width: 900px; height: 520px; border-radius: 50%;
     background: radial-gradient(circle, rgba(0, 255, 157, 0.07), transparent 65%);
     pointer-events: none; z-index: 0;
+    animation: glow-breathe 12s ease-in-out infinite alternate;
+  }
+  @keyframes glow-breathe {
+    from { transform: translateX(-50%) scale(1); opacity: 0.7; }
+    50%  { transform: translateX(-42%) scale(1.18); opacity: 1; }
+    to   { transform: translateX(-58%) scale(0.94); opacity: 0.8; }
   }
   .bg-grid {
     position: fixed; inset: 0; z-index: 0; pointer-events: none;
@@ -271,6 +281,7 @@
 </head>
 <body>
 
+<canvas id="matrix" aria-hidden="true"></canvas>
 <div class="bg-glow"></div>
 <div class="bg-grid"></div>
 <div class="scanlines"></div>
@@ -409,6 +420,54 @@
 </footer>
 
 <script>
+  // Matrix rain background
+  (() => {
+    const canvas = document.getElementById('matrix');
+    const ctx = canvas.getContext('2d');
+    const chars = '01<>/$#*+-=アイウエオカキクケコサシスセソタチツテト';
+    const fontSize = 15;
+    let cols, drops, speeds, running = true, last = 0;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function resize() {
+      canvas.width = innerWidth;
+      canvas.height = innerHeight;
+      cols = Math.ceil(canvas.width / fontSize);
+      drops = Array.from({ length: cols }, () => Math.random() * -canvas.height / fontSize);
+      speeds = Array.from({ length: cols }, () => 0.4 + Math.random() * 0.8);
+      ctx.fillStyle = '#060606';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    resize();
+    addEventListener('resize', resize);
+
+    function frame(t) {
+      if (!running || reduced) return;
+      requestAnimationFrame(frame);
+      if (t - last < 66) return; // ~15fps: спокойный дождь, мало нагрузки
+      last = t;
+      ctx.fillStyle = 'rgba(6, 6, 6, 0.12)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.font = fontSize + 'px "JetBrains Mono", monospace';
+      for (let i = 0; i < cols; i++) {
+        const ch = chars[Math.floor(Math.random() * chars.length)];
+        const y = drops[i] * fontSize;
+        ctx.fillStyle = Math.random() < 0.08 ? '#baffdf' : '#00ff9d';
+        ctx.fillText(ch, i * fontSize, y);
+        drops[i] += speeds[i];
+        if (y > canvas.height && Math.random() > 0.985) {
+          drops[i] = Math.random() * -20;
+          speeds[i] = 0.4 + Math.random() * 0.8;
+        }
+      }
+    }
+    if (!reduced) requestAnimationFrame(frame);
+    document.addEventListener('visibilitychange', () => {
+      running = !document.hidden;
+      if (running && !reduced) requestAnimationFrame(frame);
+    });
+  })();
+
   // Terminal typing sequence
   const termBody = document.getElementById('termBody');
   const script = [
